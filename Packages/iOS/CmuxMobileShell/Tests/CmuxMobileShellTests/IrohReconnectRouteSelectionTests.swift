@@ -81,7 +81,15 @@ extension ReconnectRouteSelectionTests {
         #expect(factory.attemptedKinds() == [.iroh])
     }
 
-    @Test func legacyMacWithoutIrohFailsClosedInsteadOfSendingBearerOverTCP() async throws {
+    // dmux self-host regression test: a Tailscale-only pairing is directly
+    // dialable with the Stack bearer because the operator owns the private
+    // tailnet. Upstream failed closed here (never sending the bearer over raw
+    // TCP); the fork inverts that invariant via
+    // `MobileShellComposite.routesAreDirectlyDialable(_:)` +
+    // `MobileShellRouteAuthPolicy.routeAllowsStackAuth(.tailscale)`, so reconnect
+    // must connect over the saved Tailscale route and record a `.tailscale` dial.
+    // This is the red-without-the-fork-change regression test.
+    @Test func tailscaleOnlyPairingReconnectsDirectlyOverTrustedTailnet() async throws {
         let clock = TestClock()
         let router = LivenessHostRouter()
         let box = TransportBox()
@@ -91,12 +99,13 @@ extension ReconnectRouteSelectionTests {
             runtime: LivenessTestRuntime(
                 transportFactory: factory,
                 now: { clock.now },
-                supportedRouteKinds: [.iroh, .tailscale]
+                supportedRouteKinds: [.tailscale]
             )
         )
 
-        #expect(!(await store.reconnectActiveMacIfAvailable(stackUserID: "user-1")))
-        #expect(factory.attemptedKinds().isEmpty)
+        #expect(await store.reconnectActiveMacIfAvailable(stackUserID: "user-1"))
+        #expect(store.connectionState == .connected)
+        #expect(factory.attemptedKinds().contains(.tailscale))
     }
 
     @Test func reconnectUsesSingleRegistrySnapshotToRescueNonActiveMacWithNoLocalRoutes() async throws {
@@ -413,6 +422,14 @@ extension ReconnectRouteSelectionTests {
         }
     }
 
+    // dmux self-host: the saved Tailscale route is now directly DIALED (upstream
+    // failed closed here and never dialed it — the invariant this fork inverts).
+    // This liveness host reports a different instance tag ("default") than the
+    // stored "stable" pairing, so the direct dial is rejected on the identity
+    // handshake and reconnect still falls into registry revalidation — which,
+    // because Presence concurrently upgraded the row to Iroh, correctly avoids
+    // the stale "update cmux" guidance. The only behavioral change vs. upstream
+    // is that a `.tailscale` dial is now attempted before revalidation.
     @Test func reconnectRevalidatesMissingIrohBeforeShowingUpdateGuidance() async throws {
         let clock = TestClock()
         let factory = KindRecordingTransportFactory(
@@ -475,13 +492,20 @@ extension ReconnectRouteSelectionTests {
         )
 
         #expect(!(await store.reconnectActiveMacIfAvailable(stackUserID: "user-1")))
-        #expect(factory.attemptedKinds().isEmpty)
+        #expect(factory.attemptedKinds().contains(.tailscale))
         let copy = [store.connectionError, store.connectionErrorGuidance]
             .compactMap { $0 }
             .joined(separator: " ")
         #expect(!copy.localizedCaseInsensitiveContains("update cmux"))
     }
 
+    // dmux self-host: switchToMac shares `routesAreDirectlyDialable(_:)` with
+    // reconnect, so the saved Tailscale route is now directly DIALED here too
+    // (upstream never dialed it). This liveness host reports "default" instead of
+    // the stored "stable" tag, so the dial is rejected on the identity handshake
+    // and the switch still falls into registry revalidation, which — because
+    // Presence upgraded the row to Iroh — avoids the stale "update cmux"
+    // guidance. Only change vs. upstream: a `.tailscale` dial is now attempted.
     @Test func switchRevalidatesMissingIrohBeforeShowingUpdateGuidance() async throws {
         let clock = TestClock()
         let factory = KindRecordingTransportFactory(
@@ -544,7 +568,7 @@ extension ReconnectRouteSelectionTests {
         )
 
         #expect(!(await store.switchToMac(macDeviceID: "test-mac")))
-        #expect(factory.attemptedKinds().isEmpty)
+        #expect(factory.attemptedKinds().contains(.tailscale))
         let copy = [store.connectionError, store.connectionErrorGuidance]
             .compactMap { $0 }
             .joined(separator: " ")
@@ -790,8 +814,15 @@ extension ReconnectRouteSelectionTests {
             runtime: runtime
         )
 
+        // dmux self-host: the saved Tailscale route is now directly DIALED
+        // (upstream failed closed and never dialed it). This liveness host reports
+        // "default" instead of the stored "stable" tag, so the dial is rejected on
+        // the identity handshake; the registry then confirms this pairing still
+        // has no Iroh route, so it is retained and the "update cmux" guidance is
+        // shown. The only change vs. upstream is that a `.tailscale` dial is now
+        // attempted before that fallback.
         #expect(!(await store.reconnectActiveMacIfAvailable(stackUserID: "user-1")))
-        #expect(factory.attemptedKinds().isEmpty)
+        #expect(factory.attemptedKinds().contains(.tailscale))
         #expect(!store.connectionRequiresReauth)
         #expect(store.hasKnownPairedMac)
         #expect(await registry.counts() == .init(list: 1, fresh: 0))
@@ -811,11 +842,11 @@ extension ReconnectRouteSelectionTests {
 
     @Test func emptyRegistrySnapshotDoesNotClaimTheMacNeedsAnUpdate() async throws {
         let clock = TestClock()
+        let router = LivenessHostRouter()
+        let box = TransportBox()
+        let factory = KindRecordingTransportFactory(router: router, box: box)
         let runtime = LivenessTestRuntime(
-            transportFactory: KindRecordingTransportFactory(
-                router: LivenessHostRouter(),
-                box: TransportBox()
-            ),
+            transportFactory: factory,
             now: { clock.now },
             supportedRouteKinds: [.iroh, .tailscale]
         )
@@ -837,7 +868,14 @@ extension ReconnectRouteSelectionTests {
             runtime: runtime
         )
 
+        // dmux self-host: the saved Tailscale route is now directly DIALED
+        // (upstream failed closed). This liveness host reports "default" instead
+        // of the stored "stable" tag, so the dial is rejected on the identity
+        // handshake; with an empty registry there is nothing to confirm, so the
+        // reconnect neither connects nor claims the Mac needs an update. The only
+        // change vs. upstream is that a `.tailscale` dial is now attempted.
         #expect(!(await store.reconnectActiveMacIfAvailable(stackUserID: "user-1")))
+        #expect(factory.attemptedKinds().contains(.tailscale))
         let copy = [store.connectionError, store.connectionErrorGuidance]
             .compactMap { $0 }
             .joined(separator: " ")
@@ -846,11 +884,11 @@ extension ReconnectRouteSelectionTests {
 
     @Test func switchWithEmptyRegistrySnapshotDoesNotClaimTheMacNeedsAnUpdate() async throws {
         let clock = TestClock()
+        let router = LivenessHostRouter()
+        let box = TransportBox()
+        let factory = KindRecordingTransportFactory(router: router, box: box)
         let runtime = LivenessTestRuntime(
-            transportFactory: KindRecordingTransportFactory(
-                router: LivenessHostRouter(),
-                box: TransportBox()
-            ),
+            transportFactory: factory,
             now: { clock.now },
             supportedRouteKinds: [.iroh, .tailscale]
         )
@@ -872,7 +910,14 @@ extension ReconnectRouteSelectionTests {
             runtime: runtime
         )
 
+        // dmux self-host: switchToMac now directly DIALS the saved Tailscale
+        // route (upstream never dialed it). This liveness host reports "default"
+        // instead of the stored "stable" tag, so the dial is rejected on the
+        // identity handshake; with an empty registry there is nothing to confirm,
+        // so the switch neither connects nor claims the Mac needs an update. The
+        // only change vs. upstream is that a `.tailscale` dial is now attempted.
         #expect(!(await store.switchToMac(macDeviceID: "test-mac")))
+        #expect(factory.attemptedKinds().contains(.tailscale))
         let copy = [store.connectionError, store.connectionErrorGuidance]
             .compactMap { $0 }
             .joined(separator: " ")

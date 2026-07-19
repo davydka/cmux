@@ -399,7 +399,26 @@ struct CMUXMobileRootView: View {
         guard let startupAttempt = startupConnectionCoordinator.claimStoredReconnect() else { return }
         let stackUserID = authManager.currentUser?.id
         Task {
-            _ = await store.reconnectActiveMacIfAvailable(stackUserID: stackUserID)
+            // Self-host (handoff/ios-self-build): on the Tailscale-direct path,
+            // returning from background drops the plaintext TCP session and the
+            // tailnet tunnel needs a moment to re-establish, so a single dial
+            // usually fails (cmux #8005). Retry with backoff before giving up,
+            // stopping as soon as the saved Mac reconnects.
+            var connected = false
+            for attempt in 0..<6 {
+                if Task.isCancelled { break }
+                // Another reconnect owner (foreground connection-recovery) may have
+                // already restored the session; don't dial over a live connection.
+                if store.connectionState == .connected { connected = true; break }
+                connected = await store.reconnectActiveMacIfAvailable(stackUserID: stackUserID)
+                if connected { break }
+                // Back off only between attempts — not after the final one — so the
+                // startup restore gate isn't held an extra ~11s on a terminal failure.
+                if attempt < 5 {
+                    let delayNanoseconds = UInt64(700_000_000) << UInt64(min(attempt, 4))
+                    try? await Task.sleep(nanoseconds: delayNanoseconds)
+                }
+            }
             startupConnectionCoordinator.finishStoredReconnect(startupAttempt)
         }
     }

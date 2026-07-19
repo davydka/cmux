@@ -86,6 +86,27 @@ extension MobileShellComposite {
         return ordered
     }
 
+    /// Whether these routes may be dialed directly with the Stack bearer instead
+    /// of deferring to the authenticated Iroh registry.
+    ///
+    /// Upstream trusts only Iroh (which authenticates its RPC out of band) and
+    /// loopback. The dmux self-host fork additionally trusts a `.tailscale` route:
+    /// the operator owns the private tailnet, so a saved Tailscale endpoint is a
+    /// first-class direct-dial target (matching
+    /// ``MobileShellRouteAuthPolicy/routeAllowsStackAuth(_:)``, which already
+    /// returns `true` for `.tailscale`). Without this, a Tailscale-only pairing —
+    /// the norm in a no-Iroh self-host build — falls through to the (nonexistent,
+    /// self-host) cloud registry and both auto-reconnect and manual host-switch
+    /// dead-end as a "legacy pairing needing Mac update". This is the SINGLE trust
+    /// decision shared by every reconnect entrypoint (``reconnectActiveMacIfAvailable``
+    /// and ``switchToMac``) so the two seams cannot silently diverge again
+    /// (CLAUDE.md shared-behavior policy).
+    static func routesAreDirectlyDialable(_ routes: [CmxAttachRoute]) -> Bool {
+        routes.contains { $0.kind == .iroh }
+            || routes.contains { $0.kind == .debugLoopback }
+            || routes.contains { $0.kind == .tailscale }
+    }
+
     /// Refresh the active row only while its account, device, and authenticated
     /// instance authority still match the values captured before the network call.
     func refreshRoutesFromRegistry(

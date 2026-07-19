@@ -206,14 +206,15 @@ enum AuthEnvironment {
            !overridden.isEmpty {
             return validatedIrohBrokerURL(overridden)
         }
-        #if DEBUG
-        if let override = devOverride(key: "CMUX_IROH_BROKER_BASE_URL") {
-            return validatedIrohBrokerURL(override)
-        }
-        return resolvedIrohBrokerBaseURL(environment: environment, isDebugBuild: true)
-        #else
-        return resolvedIrohBrokerBaseURL(environment: environment, isDebugBuild: false)
-        #endif
+        // dmux self-host fork: Tailscale-direct only. Upstream falls back here to
+        // cmux's cloud broker (cmux-staging.vercel.app in Debug, cmux.com in
+        // Release). Returning nil keeps the fork entirely off cmux's cloud: the
+        // Mac never activates Iroh (see MobileHostIrohRuntime.setDesiredActive,
+        // which treats a nil broker as "never activate"), so it advertises only
+        // Tailscale routes and iOS reconnect dials the tailnet directly instead of
+        // pinning to an unreachable Iroh route. Point CMUX_IROH_BROKER_BASE_URL at
+        // your own broker (handled above) to re-enable Iroh.
+        return nil
     }
 
     static func resolvedIrohBrokerBaseURL(

@@ -30,6 +30,21 @@ Kept intentionally small so upstream merges stay clean:
   the private tailnet's plaintext TCP:
   - `CmxNetworkByteTransportFactory` (both seams)
   - `MobileShellRouteAuthPolicy.routeAllowsStackAuth` → allow `.tailscale`
+- **Iroh disabled** (true no-cloud + reliable reconnect). Upstream defaults
+  `AuthEnvironment.irohBrokerBaseURL` to cmux's cloud broker
+  (`cmux-staging.vercel.app` / `cmux.com`), so a self-host Mac was still quietly
+  contacting cmux's cloud and advertising an Iroh route. iOS then *pins*
+  reconnect to that route and drops the Tailscale fallback
+  (`storedReconnectRoutes`), so auto-reconnect could never succeed without a
+  broker (cmux #8005). The fork turns Iroh off end-to-end:
+  - `AuthEnvironment.irohBrokerBaseURL` → `nil` (no broker ⇒ no Iroh; honors an
+    explicit `CMUX_IROH_BROKER_BASE_URL` to re-enable).
+  - `MobileHostIrohRuntime.setDesiredActive` no-ops when the broker is `nil`
+    (Mac never activates Iroh; publishes only Tailscale routes).
+  - `ios/cmux/cmuxApp.swift` drops the `.iroh` transport registration, so
+    `supportedRouteKinds = [.tailscale, .debugLoopback]` and reconnect dials the
+    tailnet directly. (Iroh event-stream/terminal-lane providers are gated on
+    `route.kind == .iroh`, so they simply never fire.)
 - **Native macOS password sign-in** — command palette entry
   *"Sign In with Password"* (`Sources/ContentView+AuthCommandPalette.swift`),
   bypassing the browser/web handler flow.

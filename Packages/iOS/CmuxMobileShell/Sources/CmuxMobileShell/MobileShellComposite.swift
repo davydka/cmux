@@ -1848,8 +1848,10 @@ public final class MobileShellComposite: MobileTerminalOutputSinking {
                 !irohReconnectIsBlocked || $0.kind != .iroh
             }
             let localHasIroh = localRoutes.contains { $0.kind == .iroh }
-            let localCanConnectSecurely = localHasIroh
-                || localRoutes.contains { $0.kind == .debugLoopback }
+            // dmux self-host: a saved Tailscale route is directly dialable (the
+            // operator owns the tailnet). Shared with switchToMac via one helper
+            // so the trust decision cannot diverge between reconnect entrypoints.
+            let localCanConnectSecurely = Self.routesAreDirectlyDialable(localRoutes)
             let isLegacyPrivateNetworkPairing = !mac.routes.contains { $0.kind == .iroh }
                 && mac.routes.contains { $0.kind == .tailscale }
 
@@ -2343,8 +2345,11 @@ public final class MobileShellComposite: MobileTerminalOutputSinking {
             preferNonLoopback: Self.prefersNonLoopbackRoutes
         )
         let localHasIroh = candidateRoutes.contains { $0.kind == .iroh }
-        let localCanConnectSecurely = localHasIroh
-            || candidateRoutes.contains { $0.kind == .debugLoopback }
+        // dmux self-host: mirror reconnectActiveMacIfAvailable — a Tailscale-only
+        // pairing is directly dialable here too, so manual host-switch does not
+        // dead-end while auto-reconnect succeeds. Shared helper keeps the two
+        // seams in lockstep (CLAUDE.md shared-behavior policy).
+        let localCanConnectSecurely = Self.routesAreDirectlyDialable(candidateRoutes)
         let isLegacyPrivateNetworkPairing = !refreshedTarget.routes.contains { $0.kind == .iroh }
             && refreshedTarget.routes.contains { $0.kind == .tailscale }
         var refreshOutcome = ReconnectRouteRefreshOutcome.inconclusive

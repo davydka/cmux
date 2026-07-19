@@ -217,12 +217,39 @@ extension MobileShellComposite {
                 // Recovery uses authenticated local Iroh state first. A stuck
                 // account-backup fetch must not block a known EndpointID from
                 // dialing; normal launch reconnect still refreshes first.
-                let reconnected = await self.reconnectActiveMacIfAvailable(
-                    stackUserID: stackUserID,
-                    refreshBackupBeforeDial: false
+                //
+                // dmux self-host / cmux #8005: on the Tailscale-direct path,
+                // foregrounding after iOS suspends the app tears down the
+                // plaintext TCP session, and the tailnet tunnel needs a moment to
+                // re-establish, so the first dial routinely loses the race
+                // ("reconnect flashes, then disconnected"). A single dial made
+                // this path fail intermittently even though a dial a few seconds
+                // later succeeds. Retry with backoff before surfacing a failed
+                // recovery, stopping the instant the stored Mac answers. Each pass
+                // re-checks cancellation and attempt ownership so a newer recovery
+                // can still supersede this one.
+                var reconnected = false
+                var dialCount = 0
+                for dialAttempt in 0..<5 {
+                    dialCount = dialAttempt + 1
+                    reconnected = await self.reconnectActiveMacIfAvailable(
+                        stackUserID: stackUserID,
+                        refreshBackupBeforeDial: false
+                    )
+                    guard !Task.isCancelled,
+                          self.connectionRecoveryOwner.isCurrent(attempt) else { return }
+                    if reconnected { break }
+                    if dialAttempt < 4 {
+                        // 0.7s, 1.4s, 2.8s, 5.6s ≈ 10s of tunnel-wake headroom.
+                        let backoffNanoseconds = UInt64(700_000_000) << UInt64(min(dialAttempt, 3))
+                        try? await Task.sleep(nanoseconds: backoffNanoseconds)
+                        guard !Task.isCancelled,
+                              self.connectionRecoveryOwner.isCurrent(attempt) else { return }
+                    }
+                }
+                MobileDebugLog.anchormux(
+                    "connection.recovery redial ok=\(reconnected) attempts=\(dialCount)"
                 )
-                guard !Task.isCancelled,
-                      self.connectionRecoveryOwner.isCurrent(attempt) else { return }
                 if reconnected {
                     let generation = self.connectionGeneration
                     if self.lastSuccessfulTerminalSubscriptionGeneration == generation {

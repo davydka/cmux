@@ -204,6 +204,12 @@ extension MobileHostIrohRuntime {
     }
 
     func setDesiredActive(_ desired: Bool) {
+        // dmux self-host fork: with no Iroh broker configured (Tailscale-direct
+        // only), never bring the Iroh runtime up. This keeps the Mac off cmux's
+        // cloud broker and stops it advertising an Iroh route that iOS reconnect
+        // would pin to and then fail on, since Iroh is unreachable without a
+        // broker. Setting CMUX_IROH_BROKER_BASE_URL restores normal activation.
+        let desired = desired && AuthEnvironment.irohBrokerBaseURL != nil
         guard desiredActive != desired else {
             if desired { retryIfNeeded() }
             return

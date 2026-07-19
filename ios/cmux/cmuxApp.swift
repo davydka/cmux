@@ -39,12 +39,14 @@ struct cmuxApp: App {
         let fallbackRegistrations = supportedKinds.map { kind in
             CmxRouteTransportFactoryRegistration(kind: kind, factory: networkFactory)
         }
-        let registrations = [
-            CmxRouteTransportFactoryRegistration(
-                kind: .iroh,
-                factory: iroh.transportFactory
-            ),
-        ] + fallbackRegistrations
+        // dmux self-host fork: Tailscale-direct only. Dropping the .iroh transport
+        // registration removes .iroh from the runtime's supportedRouteKinds, so
+        // stored-Mac reconnect (storedReconnectRoutes) no longer pins to the
+        // broker-dependent Iroh route — unreachable in a self-host setup — and
+        // falls through to the Tailscale route, the same path QR pairing uses.
+        // The Iroh event-stream / terminal-lane providers below are gated on
+        // route.kind == .iroh, so with no Iroh route they simply never fire.
+        let registrations = fallbackRegistrations
         let transportFactory: CmxRouteTransportFactory
         do {
             transportFactory = try CmxRouteTransportFactory(registrations)

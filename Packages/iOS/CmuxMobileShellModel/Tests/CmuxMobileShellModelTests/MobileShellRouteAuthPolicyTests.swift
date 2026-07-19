@@ -49,7 +49,13 @@ import Testing
         #expect(!MobileShellRouteAuthPolicy.routeIsLoopback(irohPeer))
     }
 
-    @Test func allowsStackAuthOnlyForLoopbackRoutes() throws {
+    // dmux self-host trust model: the Stack bearer may traverse loopback AND any
+    // `.tailscale` host/port route, because the operator owns the private tailnet.
+    // Upstream trusted loopback only; the fork deliberately widens the trusted set
+    // (see `MobileShellRouteAuthPolicy.routeAllowsStackAuth`). Iroh peers stay
+    // excluded (their session authenticates RPC out of band), and a `.debugLoopback`
+    // route to a non-loopback host is still rejected.
+    @Test func allowsStackAuthForLoopbackAndTrustedTailnetRoutes() throws {
         let loopback = try hostPortRoute(kind: .debugLoopback, host: "127.0.0.1", port: CmxMobileDefaults.defaultHostPort)
         let tailscaleIP = try hostPortRoute(kind: .tailscale, host: "100.71.210.41", port: CmxMobileDefaults.defaultHostPort)
         let tailscaleIPv6 = try hostPortRoute(
@@ -91,24 +97,29 @@ import Testing
         // Loopback never leaves the device and may carry the Stack bearer token.
         #expect(MobileShellRouteAuthPolicy.routeAllowsStackAuth(loopback))
 
-        // A numeric Tailscale address and an anonymous utun path do not prove
-        // which VPN owns that path or which peer accepted plaintext TCP.
-        #expect(!MobileShellRouteAuthPolicy.routeAllowsStackAuth(tailscaleIP))
-        #expect(!MobileShellRouteAuthPolicy.routeAllowsStackAuth(tailscaleIPv6))
+        // dmux self-host trust inversion: the operator owns the private tailnet,
+        // so every `.tailscale` host/port route is a first-class Stack-bearer
+        // target. Upstream returned false for these numeric Tailscale addresses
+        // (plaintext TCP must not carry the credential); the fork trusts a tailnet
+        // you control.
+        #expect(MobileShellRouteAuthPolicy.routeAllowsStackAuth(tailscaleIP))
+        #expect(MobileShellRouteAuthPolicy.routeAllowsStackAuth(tailscaleIPv6))
 
         // Iroh's session context authenticates RPC out of band. The Stack
         // bearer token must never be sent to the peer or any path hint.
         #expect(!MobileShellRouteAuthPolicy.routeAllowsStackAuth(irohPeer))
 
-        // Plaintext-TCP routes must NOT carry the Stack bearer token: a `.tailscale`
-        // route to a private-LAN IP or a `.local`/Bonjour host is dialed over
-        // unencrypted TCP, so it is excluded from the Stack-auth-allowed set.
-        #expect(!MobileShellRouteAuthPolicy.routeAllowsStackAuth(lanIP))
-        #expect(!MobileShellRouteAuthPolicy.routeAllowsStackAuth(localDNS))
-        // MagicDNS text is not a transport proof. The connection factory must
-        // receive a canonical numeric Tailscale peer so DNS substitution cannot
-        // redirect the plaintext bearer before the Mac authenticates.
-        #expect(!MobileShellRouteAuthPolicy.routeAllowsStackAuth(tailscaleMagicDNS))
+        // dmux self-host: a `.tailscale` route to a private-LAN IP or a
+        // `.local`/Bonjour host also rides the trusted operator tailnet, so it is
+        // now inside the Stack-auth-allowed set. (Upstream excluded these as
+        // plaintext-TCP.)
+        #expect(MobileShellRouteAuthPolicy.routeAllowsStackAuth(lanIP))
+        #expect(MobileShellRouteAuthPolicy.routeAllowsStackAuth(localDNS))
+        // A `.tailscale` MagicDNS host is likewise trusted on the operator's
+        // tailnet under the fork.
+        #expect(MobileShellRouteAuthPolicy.routeAllowsStackAuth(tailscaleMagicDNS))
+        // A `.debugLoopback` route to a non-loopback host is still rejected: the
+        // loopback trust is gated on the host actually being loopback.
         #expect(!MobileShellRouteAuthPolicy.routeAllowsStackAuth(pretendLoopback))
 
         #expect(!MobileShellRouteAuthPolicy.manualHostNeedsTrustWarning("127.0.0.1"))
