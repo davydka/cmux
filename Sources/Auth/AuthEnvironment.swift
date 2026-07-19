@@ -1,8 +1,12 @@
 import Foundation
 
 enum AuthEnvironment {
-    private static let developmentStackProjectID = "454ecd03-1db2-4050-845e-4ce5b0cd9895"
-    private static let developmentStackPublishableClientKey = "pck_xb63160bwe9699vtxfzfj6emmxpafg5mkjrtp6ehzxv5g"
+    // Self-host (handoff/ios-self-build): dev defaults point at the same local
+    // Hexclave/Stack project as the iOS build, with an empty publishable client
+    // key (modern Hexclave issues none; the server treats empty as absent), so a
+    // DEBUG macOS build signs into the same account (l@l.com) the phone uses.
+    private static let developmentStackProjectID = "f577d5bf-d6d6-421e-a837-759b021c726d"
+    private static let developmentStackPublishableClientKey = ""
     private static let productionStackProjectID = "9790718f-14cd-4f7e-824d-eaf527a82b82"
     private static let productionStackPublishableClientKey = "pck_kzj80gx4mh2jrzn1cx6y5e8jk0kwa01vkevh2p9zd4twr"
 

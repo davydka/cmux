@@ -24,9 +24,11 @@ public struct CmxNetworkByteTransportFactory: CmxRouteAwareByteTransportFactory 
         guard case let .hostPort(host, port) = route.endpoint else {
             throw CmxNetworkByteTransportError.unsupportedEndpoint(route.endpoint)
         }
-        guard route.kind != .tailscale else {
-            throw CmxNetworkByteTransportError.authorizationIntentRequired
-        }
+        // Self-host (handoff/ios-self-build, Option 1): allow the .tailscale
+        // route to build a plaintext TCP transport over the user's private
+        // tailnet. Upstream fails this closed because Network.framework cannot
+        // prove the tunnel is Tailscale's authenticated control plane; a
+        // self-builder on a tailnet they own accepts that trade-off.
         return try CmxNetworkByteTransport(
             host: host,
             port: port,
@@ -56,10 +58,17 @@ public struct CmxNetworkByteTransportFactory: CmxRouteAwareByteTransportFactory 
 
         switch route.kind {
         case .tailscale:
-            // Network.framework exposes only a generic packet-tunnel interface.
-            // It cannot prove that the tunnel belongs to Tailscale's authenticated
-            // control plane, so plaintext TCP must never carry a Stack bearer.
-            throw CmxNetworkByteTransportError.tailscaleAuthorizationUnavailable
+            // Self-host (handoff/ios-self-build, Option 1): carry the Stack
+            // bearer over the private tailnet's plaintext TCP. Upstream fails
+            // this closed (Network.framework can't prove the tunnel is
+            // Tailscale's authenticated control plane); accepted here for a
+            // tailnet the operator owns.
+            return try CmxNetworkByteTransport(
+                host: host,
+                port: port,
+                maximumReceiveLength: maximumReceiveLength,
+                connectTimeoutNanoseconds: connectTimeoutNanoseconds
+            )
         case .debugLoopback:
             guard CmxLoopbackHost().matches(route) else {
                 throw CmxNetworkByteTransportError.tailscaleAuthorizationUnavailable

@@ -1,3 +1,7 @@
+<!-- dmux fork: this is a private, self-hosted fork of cmux. See DMUX.md for the
+     fork's intent, architecture (own Stack auth + Tailscale-direct, no backend),
+     the changes from upstream, and build/pair instructions. -->
+
 <h1 align="center">cmux</h1>
 <p align="center">A Ghostty-based macOS terminal with vertical tabs and notifications for AI coding agents</p>
 

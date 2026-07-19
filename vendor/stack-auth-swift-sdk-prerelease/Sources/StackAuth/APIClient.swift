@@ -321,23 +321,19 @@ actor APIClient {
     /// caller can preserve tokens on transient failures and clear them only on a
     /// genuine server rejection.
     private func refresh(refreshToken: String) async -> RefreshOutcome {
-        let url = URL(string: "\(baseUrl)/api/v1/auth/oauth/token")!
+        // Self-host (handoff/ios-self-build): use Stack's modern KEYLESS session
+        // refresh endpoint, which validates only the refresh token + project id
+        // (no OAuth client_secret / publishable client key). The legacy
+        // /auth/oauth/token path required client_secret == a real publishable
+        // client key, which modern Hexclave projects no longer issue.
+        let url = URL(string: "\(baseUrl)/api/v1/auth/sessions/current/refresh")!
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.timeoutInterval = 30 // fail fast instead of hanging ~60s when offline mid-flow
-        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.setValue(projectId, forHTTPHeaderField: "x-stack-project-id")
         request.setValue(publishableClientKey, forHTTPHeaderField: "x-stack-publishable-client-key")
         request.setValue("client", forHTTPHeaderField: "x-stack-access-type")
-
-        let body = [
-            "grant_type=refresh_token",
-            "refresh_token=\(formURLEncode(refreshToken))",
-            "client_id=\(formURLEncode(projectId))",
-            "client_secret=\(formURLEncode(publishableClientKey))"
-        ].joined(separator: "&")
-
-        request.httpBody = body.data(using: .utf8)
+        request.setValue(refreshToken, forHTTPHeaderField: "x-stack-refresh-token")
 
         do {
             let (data, response) = try await URLSession.shared.data(for: request)

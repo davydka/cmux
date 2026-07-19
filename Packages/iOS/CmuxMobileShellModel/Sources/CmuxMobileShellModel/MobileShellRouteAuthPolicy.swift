@@ -83,7 +83,13 @@ public struct MobileShellRouteAuthPolicy {
         switch (route.kind, route.endpoint) {
         case (.debugLoopback, let .hostPort(host, _)):
             return isLoopbackHost(host)
-        case (.tailscale, .hostPort), (.iroh, .peer):
+        case (.tailscale, .hostPort):
+            // Self-host (handoff/ios-self-build, Option 1): carry the Stack
+            // bearer over the operator's private tailnet. Upstream returns
+            // false here (plaintext must not carry the credential); trusted for
+            // a tailnet you own.
+            return true
+        case (.iroh, .peer):
             return false
         default:
             return false

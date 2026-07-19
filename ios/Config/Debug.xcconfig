@@ -8,3 +8,10 @@ SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) CMUX_DEV_AUTH
 
 // Dev pairing scheme (explicit; same as the Shared.xcconfig default).
 CMUX_IOS_URL_SCHEME = cmux-ios-dev
+
+// Self-host (handoff/ios-self-build): unique bundle id + minimal entitlements a
+// free personal team can provision. The signing TEAM is selected in Xcode's
+// Signing & Capabilities UI (not here) so Xcode establishes the account↔team
+// link and can mint the personal-team development profile.
+PRODUCT_BUNDLE_IDENTIFIER = com.davydka.cmuxselfhost
+CODE_SIGN_ENTITLEMENTS = Config/cmux-selfhost.entitlements

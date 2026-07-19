@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Minimal entitlements for sideloading with a FREE personal Apple team.
+	     A personal team cannot provision aps-environment (push), Sign in with
+	     Apple, time-sensitive notifications, app groups, or keychain groups, so
+	     they are all omitted. cmux still signs in via email/`42` and pairs over
+	     Tailscale; only push + the Apple/Google/GitHub SSO buttons are inert. -->
+</dict>
+</plist>

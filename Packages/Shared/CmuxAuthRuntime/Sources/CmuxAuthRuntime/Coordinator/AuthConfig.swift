@@ -38,12 +38,16 @@ public struct AuthConfig: Equatable, Sendable {
         environment: CMUXAuthEnvironment,
         overrides: [String: String] = [:]
     ) {
+        // Self-host (handoff/ios-self-build): dev defaults point at the local
+        // Hexclave/Stack project + local web backend. Modern Hexclave issues no
+        // publishable client key, and the server treats an empty one as absent
+        // (verified), so the dev publishable key is intentionally empty.
         let stack = CMUXAuthConfig(
             environment: environment,
             overrides: overrides,
-            developmentProjectId: "454ecd03-1db2-4050-845e-4ce5b0cd9895",
+            developmentProjectId: "f577d5bf-d6d6-421e-a837-759b021c726d",
             productionProjectId: "9790718f-14cd-4f7e-824d-eaf527a82b82",
-            developmentPublishableClientKey: "pck_xb63160bwe9699vtxfzfj6emmxpafg5mkjrtp6ehzxv5g",
+            developmentPublishableClientKey: "",
             productionPublishableClientKey: "pck_kzj80gx4mh2jrzn1cx6y5e8jk0kwa01vkevh2p9zd4twr"
         )
 
